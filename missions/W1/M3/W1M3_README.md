@@ -128,3 +128,351 @@ rental과 payment의 전체 행 수가 동일하다는 것을 확인하였다.
 3. 집계 대상과 집계 단위 정의
 4. JOIN 및 집계 쿼리 작성
 5. 중복, 누락 및 집계 결과 검증
+
+
+
+
+## 3. STEP 0 - 진단 문제
+
+SQL 기초 문법에 대한 이해도를 확인하기 위해 다섯 가지 진단 문제를 풀이하였다. 직접 작성한 쿼리와 수정한 쿼리를 비교하여 부족한 개념을 정리하였다.
+
+### Q1. 활성 고객만 조회하고 성(last_name), 이름(first_name) 순으로 정렬한다.
+
+#### 처음 작성한 쿼리
+
+```sql
+SELECT COUNT(DISTINCT c)
+FROM customer AS c
+WHERE c.active = 1
+ORDERBY last_name, first_name;
+```
+
+#### 수정한 쿼리
+
+```sql
+SELECT c.*
+FROM customer AS c
+WHERE c.active = 1
+ORDER BY c.last_name, c.first_name;
+```
+
+#### 잘못된 부분
+
+- 고객 정보를 조회하는 문제임에도 고객 수를 집계하는 COUNT 함수를 사용하였다.
+- DISTINCT의 대상으로 컬럼이 아닌 테이블 별칭을 사용하였다.
+- ORDER BY의 띄어쓰기를 누락하였다.
+
+#### 헷갈렸던 개념: 일반 조회와 집계의 차이
+
+| 문법 | 의미 |
+|---|---|
+| SELECT c.* | 고객 테이블의 모든 컬럼 조회 |
+| COUNT(*) | 전체 행의 개수 조회 |
+| COUNT(customer_id) | NULL이 아닌 customer_id의 개수 조회 |
+| COUNT(DISTINCT customer_id) | 중복을 제거한 고객 ID의 개수 조회 |
+
+문제가 요구하는 것이 레코드 자체의 조회인지, 레코드의 개수에 대한 집계인지 먼저 구분해야 한다.
+
+- 원천 그레인: 고객 한 명
+- 결과 그레인: 활성 고객 한 명
+
+---
+
+### Q2. 대여료(rental_rate)가 4 이상인 영화의 제목과 등급(rating)을 조회한다.
+
+#### 작성한 쿼리
+
+```sql
+SELECT f.title, f.rating
+FROM film AS f
+WHERE f.rental_rate >= 4;
+```
+
+#### 풀이 결과
+
+별도의 수정 없이 올바르게 작성하였다.
+
+SELECT를 통해 필요한 컬럼을 지정하고, WHERE를 사용하여 조건을 만족하는 영화만 조회하였다.
+
+- 원천 그레인: 영화 한 편
+- 결과 그레인: 대여료가 4 이상인 영화 한 편
+
+---
+
+### Q3. film을 등급별로 묶어 영화 수와 평균 대여료를 조회한다.
+
+#### 처음 작성한 쿼리
+
+```sql
+SELECT COUNT(*) AS 영화수, AVG(rental_rate)
+FROM film AS f
+GROUPBY rating;
+```
+
+#### 수정한 쿼리
+
+```sql
+SELECT
+    f.rating,
+    COUNT(*) AS film_count,
+    AVG(f.rental_rate) AS avg_rental_rate
+FROM film AS f
+GROUP BY f.rating;
+```
+
+#### 잘못된 부분
+
+- GROUP BY의 띄어쓰기를 누락하였다.
+- 집계 기준인 rating을 SELECT에 포함하지 않았다.
+- 집계 결과가 어떤 등급에 대한 결과인지 확인하기 어려웠다.
+
+#### 헷갈렸던 개념: GROUP BY와 집계 결과의 그레인
+
+GROUP BY는 동일한 값을 가진 레코드를 하나의 그룹으로 묶는다. 이후 COUNT, SUM, AVG 등의 집계 함수를 사용하여 각 그룹에 대한 결과를 계산할 수 있다.
+
+예를 들어 다음과 같은 영화 데이터가 있다고 가정한다.
+
+| rating | rental_rate |
+|---|---:|
+| G | 2.99 |
+| PG | 4.99 |
+| G | 4.99 |
+| PG | 2.99 |
+
+rating을 기준으로 GROUP BY를 수행하면 다음과 같은 결과가 생성된다.
+
+| rating | film_count | avg_rental_rate |
+|---|---:|---:|
+| G | 2 | 3.99 |
+| PG | 2 | 3.99 |
+
+GROUP BY를 수행하면 결과 데이터의 그레인이 변경된다.
+
+- 원천 그레인: 영화 한 편
+- 결과 그레인: 영화 등급 하나
+
+집계 기준 컬럼을 SELECT에 반드시 포함해야 하는 것은 아니지만, 결과의 의미를 명확하게 파악할 수 있도록 함께 출력하는 것이 좋다.
+
+---
+
+### Q4. customer와 store를 JOIN하여 고객 이름, 이메일, 소속 매장 번호를 조회한다.
+
+#### 처음 작성한 쿼리
+
+```sql
+SELECT c.firstname + c.lastname, c.email, s.store_id
+FROM customer AS c
+INNER JOIN store AS s;
+```
+
+#### 수정한 쿼리
+
+```sql
+SELECT
+    CONCAT(c.first_name, ' ', c.last_name) AS customer_name,
+    c.email,
+    s.store_id
+FROM customer AS c
+INNER JOIN store AS s
+    ON c.store_id = s.store_id;
+```
+
+#### 잘못된 부분
+
+- JOIN 대상 테이블은 올바르게 선택했지만, 두 테이블을 연결할 ON 조건을 누락하였다.
+- MySQL에서 문자열을 결합할 때 산술 연산자인 +를 사용하였다.
+- 실제 컬럼명인 first_name과 last_name을 정확하게 작성하지 않았다.
+
+#### 헷갈렸던 개념 1: JOIN 조건과 카디널리티
+
+customer와 store는 N:1 관계이다.
+
+- customer.store_id: FK
+- store.store_id: PK
+
+따라서 두 컬럼을 기준으로 JOIN해야 한다.
+
+```sql
+ON c.store_id = s.store_id
+```
+
+MySQL에서 JOIN 조건 없이 INNER JOIN을 수행하면 카테시안 곱(Cartesian Product)이 발생할 수 있다.
+
+고객이 599명이고 지점이 2개인 경우 다음과 같은 차이가 발생한다.
+
+| JOIN 방식 | 예상 결과 행 수 |
+|---|---:|
+| ON 조건이 없는 INNER JOIN | 1,198 |
+| 올바른 ON 조건이 있는 INNER JOIN | 599 |
+
+JOIN을 수행할 때는 단순히 필요한 테이블을 선택하는 것뿐만 아니라 PK, FK, 카디널리티 및 JOIN 이후의 그레인을 함께 고려해야 한다.
+
+#### 헷갈렸던 개념 2: 문자열 결합
+
+MySQL에서 + 연산자는 숫자 덧셈에 사용된다. 문자열을 결합하려면 CONCAT() 함수를 사용해야 한다.
+
+```sql
+CONCAT(first_name, ' ', last_name)
+```
+
+#### 추가로 알게 된 점
+
+customer 테이블에 이미 store_id가 저장되어 있으므로 이번 문제에서 요구하는 정보는 customer 테이블만으로도 조회할 수 있다.
+
+```sql
+SELECT
+    CONCAT(first_name, ' ', last_name) AS customer_name,
+    email,
+    store_id
+FROM customer;
+```
+
+하지만 JOIN 문법과 테이블 간 관계를 학습하기 위한 문제이므로 INNER JOIN을 사용하였다.
+
+실무에서는 필요한 데이터가 하나의 테이블에 이미 존재한다면 불필요한 JOIN을 피할 수 있다.
+
+- 원천 그레인: 고객 한 명, 지점 한 개
+- 결과 그레인: 소속 지점 정보가 포함된 고객 한 명
+
+---
+
+### Q5. 평균 대여료보다 대여료가 높은 영화를 조회한다.
+
+#### 처음 작성한 쿼리
+
+```sql
+SELECT f.title
+FROM film AS f
+WHERE avg_rental_rate < f.rental_rate
+GROUPBY f.rental_rate AS avg_rental_rate;
+```
+
+#### 수정한 쿼리
+
+```sql
+SELECT
+    f.title,
+    f.rental_rate
+FROM film AS f
+WHERE f.rental_rate > (
+    SELECT AVG(rental_rate)
+    FROM film
+);
+```
+
+#### 잘못된 부분
+
+- 전체 영화의 평균 대여료를 구하는 AVG 집계 과정이 존재하지 않았다.
+- 그룹화가 필요하지 않은 문제에서 GROUP BY를 사용하였다.
+- GROUP BY에서 AS를 사용하여 새로운 집계 결과를 정의하려고 하였다.
+- 아직 정의되지 않은 avg_rental_rate를 WHERE에서 참조하였다.
+
+#### 헷갈렸던 개념 1: GROUP BY와 전체 집계의 차이
+
+이번 문제는 영화들을 특정 기준으로 그룹화하는 것이 목적이 아니었다.
+
+전체 영화의 평균 대여료를 하나의 값으로 계산하고, 각각의 영화 대여료와 비교해야 한다.
+
+따라서 다음과 같이 문제를 단계별로 분리할 수 있다.
+
+1. 전체 영화의 평균 대여료를 계산한다.
+2. 각 영화의 대여료를 전체 평균 대여료와 비교한다.
+3. 전체 평균보다 대여료가 높은 영화만 조회한다.
+
+#### 헷갈렸던 개념 2: 서브쿼리
+
+서브쿼리는 하나의 SQL문 내부에 포함된 또 다른 SQL문이다.
+
+이번 문제에서는 전체 평균 대여료를 계산하는 쿼리의 결과를 외부 쿼리의 WHERE 조건으로 활용하였다.
+
+```sql
+SELECT AVG(rental_rate)
+FROM film;
+```
+
+위 쿼리는 하나의 값을 반환하는 스칼라 서브쿼리(Scalar Subquery)로 사용할 수 있다.
+
+- 원천 그레인: 영화 한 편
+- 서브쿼리 결과: 전체 영화에 대한 평균 대여료 하나
+- 최종 결과 그레인: 평균 대여료보다 대여료가 높은 영화 한 편
+
+---
+
+### 3-1. 헷갈렸던 SQL 핵심 개념 정리
+
+#### SQL의 논리적 실행 순서
+
+SQL은 작성하는 순서와 논리적으로 처리되는 순서가 다르다.
+
+| 실행 순서 | 문법 | 역할 |
+|---:|---|---|
+| 1 | FROM / JOIN | 대상 테이블 결정 및 데이터 결합 |
+| 2 | WHERE | 개별 행 필터링 |
+| 3 | GROUP BY | 데이터를 그룹으로 분리하고 집계 |
+| 4 | HAVING | 그룹 집계 결과에 대한 필터링 |
+| 5 | SELECT | 최종 출력 컬럼 및 표현식 결정 |
+| 6 | ORDER BY | 결과 정렬 |
+| 7 | LIMIT | 반환할 행 수 제한 |
+
+실제 물리적인 쿼리 실행 순서는 DBMS의 옵티마이저에 의해 변경될 수 있다.
+
+WHERE는 GROUP BY와 SELECT보다 논리적으로 먼저 처리되기 때문에 아직 계산되지 않은 집계 결과나 SELECT에서 정의한 별칭을 일반적으로 사용할 수 없다.
+
+#### WHERE와 HAVING의 차이
+
+| 구분 | WHERE | HAVING |
+|---|---|---|
+| 필터링 대상 | 개별 행 | 그룹 |
+| 처리 시점 | 그룹화 이전 | 그룹화 이후 |
+| 대표적인 사용 목적 | 원천 데이터 조건 필터링 | 집계 결과 조건 필터링 |
+
+```sql
+-- 개별 영화의 대여료를 기준으로 필터링
+SELECT *
+FROM film
+WHERE rental_rate >= 4;
+```
+
+```sql
+-- 영화 등급별 평균 대여료를 기준으로 필터링
+SELECT
+    rating,
+    AVG(rental_rate) AS avg_rental_rate
+FROM film
+GROUP BY rating
+HAVING AVG(rental_rate) >= 3;
+```
+
+#### 비즈니스 질문에 따른 SQL 문법 선택
+
+| 비즈니스 질문 | 필요한 SQL 문법 |
+|---|---|
+| 조건을 만족하는 영화 조회 | SELECT, WHERE |
+| 전체 영화 수 | COUNT |
+| 전체 영화의 평균 대여료 | AVG |
+| 등급별 영화 수 및 평균 대여료 | GROUP BY, COUNT, AVG |
+| 평균 대여료가 3 이상인 등급 | GROUP BY, AVG, HAVING |
+| 전체 평균보다 대여료가 높은 영화 | 서브쿼리, AVG, WHERE |
+| 고객과 소속 지점 정보 조회 | JOIN, ON |
+
+### 3-2. 진단 문제 풀이 결과
+
+| 문제 | 핵심 학습 문법 | 최초 풀이 평가 | 개선한 부분 |
+|---|---|---|---|
+| Q1 | WHERE, ORDER BY | 부분 정답 | 일반 조회와 집계 구분 |
+| Q2 | SELECT, WHERE | 정답 | 별도 수정 없음 |
+| Q3 | GROUP BY, AVG, COUNT | 거의 정답 | 집계 기준 컬럼 출력 및 문법 수정 |
+| Q4 | INNER JOIN | 부분 정답 | ON 조건과 문자열 결합 |
+| Q5 | 서브쿼리, AVG | 개념 보완 필요 | 전체 집계와 서브쿼리 활용 |
+
+### 3-3. 학습 및 느낀 점
+
+- 문제에서 필요한 테이블을 선택하고 WHERE, GROUP BY, JOIN 등의 문법을 선택하는 방향은 대체로 올바르게 판단하였다.
+- 일반 데이터 조회와 집계 쿼리를 명확하게 구분하지 못하는 부분이 있었다.
+- JOIN을 수행할 때 테이블 간 관계뿐만 아니라 실제 연결 조건과 결과 행 수를 고려해야 한다는 것을 다시 확인하였다.
+- GROUP BY는 단순히 집계 함수를 사용하기 위해 필요한 문법이 아니라, 특정 기준으로 집계 단위를 변경하기 위해 사용하는 문법이라는 것을 이해하였다.
+- 전체 평균과 개별 레코드를 비교해야 하는 상황에서 서브쿼리를 활용할 수 있다는 것을 학습하였다.
+- SQL의 작성 순서와 논리적 실행 순서를 구분하여 이해할 필요가 있다는 것을 느꼈다.
+
+이후 STEP 1부터는 쿼리를 작성하기 전에 비즈니스 질문과 목표 그레인을 먼저 정의하고, 필요한 SQL 문법을 선택한 뒤 결과를 검증하는 방식으로 진행하고자 한다.
+
